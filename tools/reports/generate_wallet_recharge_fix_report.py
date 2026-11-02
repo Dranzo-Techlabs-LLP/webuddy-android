@@ -232,7 +232,7 @@ def build_story(styles):
         ["Report date", today],
         ["App", "Clariva (com.dranzo.clariva) &mdash; Element X fork"],
         ["Component", "features/wallet, libraries/network/wallet, libraries/matrix/impl/auth"],
-        ["Backend", "https://wallet.dranzo.com/"],
+        ["Backend", "https://wallet.clarivahub.com/"],
         ["Severity", "<font color='#DC2626'><b>P1 &mdash; all Normal-User sign-ups broken in production</b></font>"],
         ["Status", "<font color='#16A34A'><b>Fixed &amp; verified end-to-end on emulator (Pixel 9 Pro)</b></font>"],
     ]))
@@ -276,7 +276,7 @@ def build_story(styles):
     ))
     s.append(Paragraph("Live evidence captured from logcat:", styles["H2"]))
     s.append(code_block(
-        "POST https://wallet.dranzo.com/v1/wallet/recharge\n"
+        "POST https://wallet.clarivahub.com/v1/wallet/recharge\n"
         '{"userId":"@imrankhan0722:matrix.org","amount":100.0}\n'
         "<-- 404 (1692ms)\n"
         '{"statusCode":404,"path":"/v1/wallet/recharge","message":"User not found"}\n'
@@ -481,8 +481,8 @@ def build_story(styles):
     s.append(code_block(
         "D Handling Recharge event for amount: 100\n"
         "D Recharging wallet for user: @imrankhan0722:matrix.org with amount: 100\n"
-        "D --> POST https://wallet.dranzo.com/v1/wallet/recharge\n"
-        "D <-- 201 https://wallet.dranzo.com/v1/wallet/recharge (1695ms)\n"
+        "D --> POST https://wallet.clarivahub.com/v1/wallet/recharge\n"
+        "D <-- 201 https://wallet.clarivahub.com/v1/wallet/recharge (1695ms)\n"
         "D Order created successfully for @imrankhan0722:matrix.org: order_Szp39z0SbHJyY6\n"
         "D CreateOrderResponse(\n"
         "    keyId=rzp_test_STB3RshYoYSsQp,\n"

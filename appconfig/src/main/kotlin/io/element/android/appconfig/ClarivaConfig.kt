@@ -9,7 +9,7 @@ package io.element.android.appconfig
 
 object ClarivaConfig {
     /** Production Wallet-API. */
-    const val PRODUCTION_API_BASE_URL = "https://wallet.dranzo.com/"
+    const val PRODUCTION_API_BASE_URL = "https://wallet.clarivahub.com/"
 
     /**
      * The host machine as seen from the Android emulator. Already allow-listed

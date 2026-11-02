@@ -1,6 +1,6 @@
 import urllib.request, urllib.error, json
 req = urllib.request.Request(
-    'https://wallet.dranzo.com/v1/experts/bank-details', 
+    'https://wallet.clarivahub.com/v1/experts/bank-details', 
     data=json.dumps({
         'bankName':'test',
         'accountNumber':'test',
