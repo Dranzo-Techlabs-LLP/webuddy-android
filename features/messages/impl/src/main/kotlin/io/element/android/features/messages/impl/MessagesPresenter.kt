@@ -310,6 +310,14 @@ class MessagesPresenter(
                             }
                         } else {
                             Timber.d("[Refund] No active hold; hiding refund UI")
+                            if (isRefundButtonVisible.value) {
+                                // A refundable session just ended - its refund completed (fully or
+                                // partially) or it settled. Re-check whether a hold still covers the
+                                // chat so the client's next message warns that it starts a new paid
+                                // session, and refresh the balance the refund credited.
+                                walletService.checkHoldExists(myUserId, partnerId)
+                                walletService.refreshBalance(myUserId)
+                            }
                             isRefundButtonVisible.value = false
                             refundStatus.value = null
                             pendingHoldId.value = null

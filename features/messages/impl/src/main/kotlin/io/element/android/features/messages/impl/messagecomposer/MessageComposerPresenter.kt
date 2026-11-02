@@ -265,6 +265,15 @@ class MessageComposerPresenter(
         }
 
         LaunchedEffect(otherUserId, isCurrentUserConsultant) {
+            // Pick up hold answers learned elsewhere at once - notably the refund poll in
+            // MessagesPresenter re-checking right after a refund completes, so the next message
+            // warns that it starts a new paid session instead of waiting for the 60s refresh.
+            if (isCurrentUserConsultant == true) return@LaunchedEffect
+            val target = otherUserId ?: return@LaunchedEffect
+            walletService.holdExistsUpdates(room.sessionId.value, target).collect { holdExistsState.value = it }
+        }
+
+        LaunchedEffect(otherUserId, isCurrentUserConsultant) {
             // Periodic refresh for clients only. Consultants are never gated, so polling is wasted
             // round-trips. Keying on isCurrentUserConsultant (not isRestricted) prevents the loop
             // restarting on every flicker of the restriction state. 60s is plenty — wallet state

@@ -135,8 +135,9 @@ internal fun RefundRequestBanner(
 
 /**
  * Approve dialog offering a FULL refund (whole held amount back to the client) or a PARTIAL
- * refund of a typed amount (the consultant keeps the remainder, credited immediately). The
- * amount is validated to be > 0 and at most the held amount before Approve is enabled.
+ * refund of a typed amount (the consultant keeps the remainder, paid out when the session
+ * settles). A partial amount must be greater than 0 and LESS than the held amount - returning
+ * everything is the full refund - before Approve is enabled.
  * [onConfirm] receives null for a full refund, or the positive partial amount.
  */
 @Composable
@@ -157,7 +158,7 @@ private fun ApproveRefundDialog(
         !isPartial -> true
         roundedAmount == null -> false
         roundedAmount <= 0.0 -> false
-        heldAmount != null && roundedAmount > heldAmount + 1e-6 -> false
+        heldAmount != null && roundedAmount >= heldAmount - 1e-6 -> false
         else -> true
     }
     val showAmountError = isPartial && amountText.isNotBlank() && !amountValid
@@ -194,8 +195,10 @@ private fun ApproveRefundDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         supportingText = {
                             val helper = when {
+                                showAmountError && heldAmount != null && roundedAmount != null && roundedAmount >= heldAmount - 1e-6 ->
+                                    "A partial refund must be less than ₹${formatAmount(heldAmount)}. To return everything, choose Full refund."
                                 showAmountError && heldAmount != null ->
-                                    "Enter an amount greater than 0 and at most ₹${formatAmount(heldAmount)}."
+                                    "Enter an amount greater than 0 and less than ₹${formatAmount(heldAmount)}."
                                 showAmountError ->
                                     "Enter an amount greater than 0."
                                 heldAmount != null ->

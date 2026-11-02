@@ -13,12 +13,15 @@ import dev.zacsweers.metro.AppScope
 import io.element.android.libraries.network.presence.PresencePrivacy
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -95,6 +98,17 @@ class WalletService @Inject constructor(
     private val holdExistsCache = ConcurrentHashMap<String, Boolean>()
 
     private fun holdKey(clientId: String, consultantId: String) = "$clientId|$consultantId"
+
+    // Every fresh hold answer, keyed like holdExistsCache, so an open chat picks up a change
+    // learned elsewhere - e.g. the refund poll noticing that a refund completed and the session
+    // no longer covers the chat.
+    private val holdUpdates = MutableSharedFlow<Pair<String, Boolean>>(extraBufferCapacity = 16)
+
+    /** Fresh "does a hold cover this pair" answers for [clientId] and [consultantId], as they arrive. */
+    fun holdExistsUpdates(clientId: String, consultantId: String): Flow<Boolean> {
+        val key = holdKey(clientId, consultantId)
+        return holdUpdates.filter { it.first == key }.map { it.second }
+    }
 
     // Tracks the last user whose wallet was refreshed, so we can flush stale in-memory state
     // when the active session changes (logout + login, switch account, etc). Without this,
@@ -632,6 +646,7 @@ class WalletService @Inject constructor(
             // A hold now covers this pair; keep the gate cache in step so a follow-up chat open
             // doesn't briefly restrict from a stale "no hold" hint before revalidation.
             holdExistsCache[holdKey(clientId, consultantId)] = true
+            holdUpdates.tryEmit(holdKey(clientId, consultantId) to true)
             Result.success(Unit)
         } catch (e: Exception) {
             Timber.e(e, "Failed to initiate hold between $clientId and $consultantId")
@@ -692,6 +707,7 @@ class WalletService @Inject constructor(
             )
             // Remember the result so the next open of this chat can gate instantly (see holdExistsCache).
             holdExistsCache[holdKey(clientId, consultantId)] = response.exists
+            holdUpdates.tryEmit(holdKey(clientId, consultantId) to response.exists)
             response.exists
         } catch (e: Exception) {
             Timber.e(e, "Failed to check hold existence between $clientId and $consultantId")
