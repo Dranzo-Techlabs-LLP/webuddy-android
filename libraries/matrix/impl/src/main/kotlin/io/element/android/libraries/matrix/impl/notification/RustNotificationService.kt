@@ -25,6 +25,8 @@ import org.matrix.rustcomponents.sdk.NotificationStatus
 import org.matrix.rustcomponents.sdk.use
 import timber.log.Timber
 
+private const val LEGACY_CALL_NOTIFY_EVENT_TYPE = "org.matrix.msc4075.call.notify"
+
 class RustNotificationService(
     private val sessionId: SessionId,
     private val notificationClient: NotificationClient,
@@ -56,7 +58,14 @@ class RustNotificationService(
                                     is NotificationStatus.Event -> {
                                         val result = notificationMapper.map(sessionId, eventId, roomId, status.item)
                                         result.onFailure { Timber.e(it, "Could not map notification event $eventId") }
-                                        put(eventId, result)
+                                        if (result.exceptionOrNull()?.message.orEmpty().contains(LEGACY_CALL_NOTIFY_EVENT_TYPE)) {
+                                            // Clariva: Element Call sends each ring twice, as this event and as an
+                                            // `m.rtc.notification`. The latter rings; this one showed an extra
+                                            // fallback notification next to the incoming call.
+                                            put(eventId, Result.failure(NotificationResolverException.EventFilteredOut))
+                                        } else {
+                                            put(eventId, result)
+                                        }
                                     }
                                     is NotificationStatus.EventNotFound -> {
                                         Timber.e("Could not retrieve event for notification with $eventId - event not found")

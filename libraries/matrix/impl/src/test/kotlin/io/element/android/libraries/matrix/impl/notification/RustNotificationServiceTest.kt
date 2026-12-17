@@ -84,6 +84,27 @@ class RustNotificationServiceTest {
     }
 
     @Test
+    fun `the legacy copy of a call's ring is filtered out`() = runTest {
+        val faultyEvent = object : FakeFfiTimelineEvent() {
+            override fun content(): TimelineEventContent {
+                throw IllegalStateException("Unsupported Event Type: \"org.matrix.msc4075.call.notify\"")
+            }
+        }
+        val notificationClient = FakeFfiNotificationClient(
+            notificationItemResult = mapOf(
+                AN_EVENT_ID.value to aRustBatchNotificationResultOk(
+                    notificationStatus = NotificationStatus.Event(aRustNotificationItem(aRustNotificationEventTimeline(faultyEvent)))
+                ),
+            ),
+        )
+        val sut = createRustNotificationService(
+            notificationClient = notificationClient,
+        )
+        val exception = sut.getNotifications(mapOf(A_ROOM_ID to listOf(AN_EVENT_ID))).getOrThrow()[AN_EVENT_ID]!!.exceptionOrNull()
+        assertThat(exception).isEqualTo(NotificationResolverException.EventFilteredOut)
+    }
+
+    @Test
     fun `test unable to resolve event`() = runTest {
         val notificationClient = FakeFfiNotificationClient(
             notificationItemResult = emptyMap(),

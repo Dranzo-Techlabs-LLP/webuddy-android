@@ -43,7 +43,9 @@ class FullScreenIntentPermissionsPresenter(
     preferencesDataStoreFactory: PreferenceDataStoreFactory,
 ) : Presenter<FullScreenIntentPermissionsState> {
     companion object {
-        private const val PREF_KEY_FULL_SCREEN_INTENT_BANNER_DISMISSED = "PREF_KEY_FULL_SCREEN_INTENT_BANNER_DISMISSED"
+        // Clariva: renamed from PREF_KEY_FULL_SCREEN_INTENT_BANNER_DISMISSED, to ask again whoever dismissed the banner. Without
+        // the permission an incoming call is only a small notification on the lock screen.
+        private const val PREF_KEY_FULL_SCREEN_INTENT_BANNER_DISMISSED = "PREF_KEY_FULL_SCREEN_INTENT_BANNER_DISMISSED_V2"
     }
 
     private val dataStore = preferencesDataStoreFactory.create("full_screen_intent_permissions")

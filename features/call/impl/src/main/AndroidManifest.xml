@@ -27,12 +27,16 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <application>
+        <!-- Clariva: `showWhenLocked` also has to be declared here, not only set by the activities. Android decides from
+             the manifest whether an activity opened from a notification (Answer, or tapping the ringing call) can be
+             shown over the lock screen; without it, it asked to unlock the phone first. -->
         <activity
             android:name=".ui.ElementCallActivity"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode"
             android:exported="true"
             android:label="@string/element_call"
             android:launchMode="singleTask"
+            android:showWhenLocked="true"
             android:supportsPictureInPicture="true"
             android:taskAffinity="io.element.android.features.call">
 
@@ -75,7 +79,9 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
-            android:taskAffinity="io.element.android.features.call" />
+            android:showWhenLocked="true"
+            android:taskAffinity="io.element.android.features.call"
+            android:turnScreenOn="true" />
 
         <service
             android:name=".services.CallForegroundService"

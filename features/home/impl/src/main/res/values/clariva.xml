@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="clariva_full_screen_intent_banner_title" translatable="false">"Show incoming calls on your lock screen"</string>
+</resources>
