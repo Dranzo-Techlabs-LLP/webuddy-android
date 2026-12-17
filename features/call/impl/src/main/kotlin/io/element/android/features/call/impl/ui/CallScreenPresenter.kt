@@ -169,7 +169,10 @@ class CallScreenPresenter(
 
                         val parsedMessage = parseMessage(it)
                         if (parsedMessage?.direction == WidgetMessage.Direction.FromWidget) {
-                            if (parsedMessage.action == WidgetMessage.Action.Close) {
+                            // Clariva: Element Call has left the call either way. It only sends Close after
+                            // a hang-up by the user: leaving on its own (e.g. no answer before its ring timed
+                            // out) sends just HangUp, which left a blank call screen. Matches the iOS app.
+                            if (parsedMessage.action == WidgetMessage.Action.Close || parsedMessage.action == WidgetMessage.Action.HangUp) {
                                 close(callWidgetDriver.value, navigator)
                             } else if (parsedMessage.action == WidgetMessage.Action.ContentLoaded) {
                                 isWidgetLoaded = true

@@ -22,8 +22,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
@@ -31,6 +29,9 @@ import timber.log.Timber
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
+
+/** Clariva: see [WebViewAudioManager.restoreSelectedAudioDevice]. */
+private const val MAX_DEVICE_RESTORES = 10
 
 /**
  * This class manages the audio devices for a WebView.
@@ -110,9 +111,9 @@ class WebViewAudioManager(
     }
 
     /**
-     * Used to ensure that only one coroutine can access the proximity sensor wake lock at a time, preventing re-acquiring or re-releasing it.
+     * Used to ensure that only one thread can access the proximity sensor wake lock at a time, preventing re-acquiring or re-releasing it.
      */
-    private val proximitySensorMutex = Mutex()
+    private val proximitySensorMonitor = Any()
 
     /**
      * This listener tracks the current communication device and updates the WebView when it changes.
@@ -131,7 +132,11 @@ class WebViewAudioManager(
                     // Remove the expected id so we only retry once
                     expectedNewCommunicationDeviceId = null
                     audioManager.selectAudioDevice(expectedDeviceId.toString())
+                } else if (device.id != currentDeviceId) {
+                    restoreSelectedAudioDevice("switched to ${deviceName(device.type, device.productName.toString())}")
                 }
+            } else if (currentDeviceId != null) {
+                restoreSelectedAudioDevice("cleared")
             } else {
                 Timber.d("Audio device cleared")
                 expectedNewCommunicationDeviceId = null
@@ -163,14 +168,18 @@ class WebViewAudioManager(
             val removedCurrentDevice = removedDevices.orEmpty().any { it.id == currentDeviceId }
             if (!removedCurrentDevice) return
 
-            val previousDevice = previousSelectedDevice
+            // Clariva: the previous device is often the one that was just removed, as Element Call reports every
+            // selection. Selecting it again left the call with no device, so the proximity sensor stayed off.
+            val availableIds = listAudioDevices().map { it.id } - removedDevices.orEmpty().map { it.id }.toSet()
+            val previousDevice = previousSelectedDevice?.takeIf { it.id in availableIds }
             if (previousDevice != null) {
                 previousSelectedDevice = null
                 // If we have a previous device, we should select it again
                 audioManager.selectAudioDevice(previousDevice.id.toString())
             } else {
                 // If we don't have a previous device, we should select the default one
-                selectDefaultAudioDevice()
+                previousSelectedDevice = null
+                selectDefaultAudioDevice(listAudioDevices().filter { it.id in availableIds })
             }
         }
     }
@@ -184,6 +193,11 @@ class WebViewAudioManager(
      * When a new audio device is selected but not yet set as the communication device by the OS, this id is used to check if the device is the expected one.
      */
     private var expectedNewCommunicationDeviceId: Int? = null
+
+    /**
+     * Clariva: how often [restoreSelectedAudioDevice] put the selected device back since it was selected.
+     */
+    private var restoredDeviceCount = 0
 
     /**
      * Previously selected device, used to restore the selection when the selected device is removed.
@@ -238,13 +252,9 @@ class WebViewAudioManager(
             return
         }
 
-        coroutineScope.launch {
-            proximitySensorMutex.withLock {
-                if (proximitySensorWakeLock?.isHeld == true) {
-                    proximitySensorWakeLock?.release()
-                }
-            }
-        }
+        // Clariva: right away, not in the coroutine scope. It belongs to the call screen, which is closing: the release
+        // was cancelled with it, and the screen kept turning off near the sensor after the call.
+        updateProximitySensorWakeLock(isEarpieceSelected = false)
 
         audioManager.mode = AudioManager.MODE_NORMAL
 
@@ -269,8 +279,16 @@ class WebViewAudioManager(
     private fun registerWebViewDeviceSelectedCallback() {
         val webViewAudioDeviceSelectedCallback = AndroidWebViewAudioBridge(
             onAudioDeviceSelected = { selectedDeviceId ->
-                previousSelectedDevice = listAudioDevices().find { it.id.toString() == selectedDeviceId }
-                audioManager.selectAudioDevice(selectedDeviceId)
+                val selectedDevice = listAudioDevices().find { it.id.toString() == selectedDeviceId }
+                if (selectedDevice != null) {
+                    restoredDeviceCount = 0
+                    previousSelectedDevice = selectedDevice
+                    audioManager.selectAudioDevice(selectedDeviceId)
+                } else {
+                    // Clariva: Element Call can still report a headset that's just been disconnected. Selecting it
+                    // cleared the current device, and audioDeviceCallback then no longer knew it had to pick another.
+                    Timber.w("Audio: ignoring the selection of $selectedDeviceId, it isn't available")
+                }
             },
             onAudioPlaybackStarted = {
                 coroutineScope.launch(Dispatchers.Main) {
@@ -343,6 +361,7 @@ class WebViewAudioManager(
      * @param availableDevices The list of available audio devices to select from. If not provided, it will use the current list of audio devices.
      */
     private fun selectDefaultAudioDevice(availableDevices: List<AudioDeviceInfo> = listAudioDevices()) {
+        restoredDeviceCount = 0
         val selectedDevice = availableDevices
             .minByOrNull {
                 wantedDeviceTypes.indexOf(it.type).let { index ->
@@ -359,6 +378,25 @@ class WebViewAudioManager(
         } ?: run {
             Timber.w("Audio: unable to select default audio device")
         }
+    }
+
+    /**
+     * Clariva: puts the selected device back after something else changed it. The WebView routes the call
+     * itself when its audio starts (to the loudspeaker, without a headset), which left voice calls on the
+     * loudspeaker while the call's settings said handset. Bounded, so it can't fight the WebView forever.
+     */
+    private fun restoreSelectedAudioDevice(change: String) {
+        // Ending the call clears the device too, see onCallStopped.
+        if (!isInCallMode.get()) return
+        // A headset that's just been unplugged isn't available any more: its removal picks another device.
+        val device = currentDeviceId?.let { id -> listAudioDevices().find { it.id == id } } ?: return
+        if (restoredDeviceCount >= MAX_DEVICE_RESTORES) {
+            Timber.w("Audio: the device was $change again, leaving it")
+            return
+        }
+        restoredDeviceCount++
+        Timber.d("Audio: the device was $change, putting ${deviceName(device.type, device.productName.toString())} back")
+        audioManager.selectAudioDevice(device)
     }
 
     /**
@@ -426,17 +464,28 @@ class WebViewAudioManager(
 
         expectedNewCommunicationDeviceId = null
 
-        coroutineScope.launch {
-            proximitySensorMutex.withLock {
-                @Suppress("WakeLock", "WakeLockTimeout")
-                if (device?.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE && proximitySensorWakeLock?.isHeld == false) {
-                    // If the device is the built-in earpiece, we need to acquire the proximity sensor wake lock
-                    proximitySensorWakeLock?.acquire()
-                } else if (proximitySensorWakeLock?.isHeld == true) {
-                    // If the device is no longer the earpiece, we need to release the wake lock
-                    proximitySensorWakeLock?.release()
-                }
-            }
+        updateProximitySensorWakeLock(isEarpieceSelected = device?.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+
+        // Clariva: the call may have ended on another thread while the device was being selected.
+        if (device != null && !isInCallMode.get() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            clearCommunicationDevice()
+        }
+    }
+
+    /**
+     * Clariva: holds the proximity sensor wake lock only while the earpiece plays a call.
+     *
+     * Selecting the earpiece again must keep the lock. Element Call reports the same device more than once,
+     * and the second time used to release it: the screen stayed on at the ear.
+     */
+    @Suppress("WakeLock", "WakeLockTimeout")
+    private fun updateProximitySensorWakeLock(isEarpieceSelected: Boolean) = synchronized(proximitySensorMonitor) {
+        val wakeLock = proximitySensorWakeLock ?: return@synchronized
+        val shouldHold = isEarpieceSelected && isInCallMode.get()
+        if (shouldHold && !wakeLock.isHeld) {
+            wakeLock.acquire()
+        } else if (!shouldHold && wakeLock.isHeld) {
+            wakeLock.release()
         }
     }
 

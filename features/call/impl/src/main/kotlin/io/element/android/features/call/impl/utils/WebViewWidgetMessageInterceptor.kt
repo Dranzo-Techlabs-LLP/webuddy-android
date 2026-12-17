@@ -9,6 +9,7 @@
 package io.element.android.features.call.impl.utils
 
 import android.graphics.Bitmap
+import android.net.Uri
 import android.net.http.SslError
 import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
@@ -40,11 +41,11 @@ class WebViewWidgetMessageInterceptor(
     // It's important to have extra capacity here to make sure we don't drop any messages
     override val interceptedMessages = MutableSharedFlow<String>(extraBufferCapacity = 10)
 
-    init {
-        val assetLoader = WebViewAssetLoader.Builder()
-            .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(webView.context))
-            .build()
+    private val assetLoader = WebViewAssetLoader.Builder()
+        .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(webView.context))
+        .build()
 
+    init {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
@@ -131,12 +132,13 @@ class WebViewWidgetMessageInterceptor(
             }
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest): WebResourceResponse? {
-                return assetLoader.shouldInterceptRequest(request.url)
+                return patched(request.url, assetLoader.shouldInterceptRequest(request.url))
             }
 
             @Suppress("OVERRIDE_DEPRECATION")
             override fun shouldInterceptRequest(view: WebView?, url: String): WebResourceResponse? {
-                return assetLoader.shouldInterceptRequest(url.toUri())
+                val uri = url.toUri()
+                return patched(uri, assetLoader.shouldInterceptRequest(uri))
             }
         }
 
@@ -160,6 +162,27 @@ class WebViewWidgetMessageInterceptor(
                     onMessageReceived(json)
                 }
             }, LISTENER_NAME)
+        }
+    }
+
+    /** Clariva: applies [ElementCallAssetPatcher] to Element Call's own bundles as they're loaded. */
+    private fun patched(url: Uri, response: WebResourceResponse?): WebResourceResponse? {
+        val path = url.path
+        if (response == null || path == null || !ElementCallAssetPatcher.needsPatching(path)) return response
+        return try {
+            val content = response.data?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return response
+            // Like the asset loader's own response: no status line (its status code is 0, which the
+            // constructor taking one refuses).
+            WebResourceResponse(
+                response.mimeType,
+                response.encoding ?: "utf-8",
+                ElementCallAssetPatcher.patch(path, content).byteInputStream(Charsets.UTF_8),
+            ).apply {
+                responseHeaders = response.responseHeaders
+            }
+        } catch (e: Exception) {
+            Timber.e(e, "Failed patching Element Call's $path")
+            assetLoader.shouldInterceptRequest(url)
         }
     }
 

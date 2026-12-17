@@ -153,7 +153,11 @@ class RustMatrixClientFactory(
                 strategy = if (featureFlagService.isFeatureEnabled(FeatureFlags.OnlySignedDeviceIsolationMode)) {
                     CollectStrategy.IDENTITY_BASED_STRATEGY
                 } else {
-                    CollectStrategy.ERROR_ON_VERIFIED_USER_PROBLEM
+                    // Clariva: share with all devices. ERROR_ON_VERIFIED_USER_PROBLEM refuses to send
+                    // anything into a room once a verified user has a device that isn't cross-signed,
+                    // which silently stopped calls ringing (Element Call's ring couldn't be sent) as
+                    // well as messages. Matches the iOS app.
+                    CollectStrategy.ALL_DEVICES
                 }
             )
             .decryptionSettings(

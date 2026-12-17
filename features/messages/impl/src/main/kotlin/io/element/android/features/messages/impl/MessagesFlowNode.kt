@@ -691,6 +691,14 @@ class MessagesFlowNode(
                 .getDirectRoomMember(roomInfo, room.sessionId)
                 ?.userId
                 ?: return@launch
+            // Clariva: a consultant's call to a client is free, including when the client joins it
+            // from the chat (Join) rather than answering the ring. Joining a call the other person
+            // is already in means they started it; the client's own calls are armed before anyone
+            // else is in them. Matches the iOS app (CallBillingWatcher.isJoiningPartnersCall).
+            if (roomInfo.activeRoomCallParticipants.any { it == otherUserId }) {
+                Timber.d("Joining ${otherUserId.value}'s call; not charging")
+                return@launch
+            }
             // Suspend until the other party joins the call's RTC session, bounded so a
             // never-answered call stops observing instead of leaking a collector.
             val answered = withTimeoutOrNull(CALL_ANSWER_BILLING_WINDOW) {
